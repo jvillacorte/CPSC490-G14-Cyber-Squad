@@ -117,6 +117,20 @@ GitHub Issues and Projects, pull requests, GitHub Actions, `check_repo.py`, and 
 
 **Scenario (`scenario/`).** The loader reads a user-selected host JSON file and validates it using the minimal Pydantic model: a title, description, and nonempty collection of simulated text files with unique paths. The sample follows the same validation path. This is not the full planned schema; AI generation is not integrated into the GUI, although a separate local Ollama experiment exists. [[task:#130]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/130) [[sub-task:#126]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/126)
 
+### Requirements and design narrative
+
+**Requirements.** The two specifications turn the §2 objectives into testable requirements. The training-environment specification gives 23 functional requirements for Goal 1: the four desktop views; file, process, log and network behavior; two simulated malware behaviors, a Trojan and ransomware; a separate host-isolation test for each; incident-response actions; and the scenario lifecycle. Its network activity viewer section breaks FR-11 to FR-13 into 16 more detailed requirements. Its four non-functional requirements keep all simulation state in memory, represent malware only as changes to that state, forbid touching host files, processes or network settings, and require restart and reset to restore the initial state without host access. The AI-scenarios specification gives 57 functional requirements for Goal 2: configuration, the scenario schema, generation through NRP.ai, Pydantic validation, loading, action logging, after-action reports, hints and variability testing. Its ten non-functional requirements treat AI output as data that is never executed, require validation before loading and all-or-nothing loading, keep credentials out of the interface, scenario data, logs, reports and version control, and require the application to fail safe when the LLM service fails. [[task:#46]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/46) [[task:#47]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/47)
+
+**Acceptance criteria.** The specifications end with 15 epic-level acceptance criteria for Goal 1 and 11 for Goal 2. For example, a student can switch between the four desktop views without restarting; invalid actions are rejected without changing the simulation state; separate tests show that the Trojan and the ransomware each leave host files, processes and network configuration unchanged; at least three valid scenarios are accepted and at least three invalid ones rejected; a hint never completes an objective or changes the environment; and three scenarios generated from identical parameters are valid and distinguishable. Both specifications also require every requirement to trace to a §2 objective and the repository check to pass.
+
+**Components.** The architecture (Figure 1) has three layers. The presentation layer, built with PySide6, holds the scenario configuration screen, the simulated desktop with its four views and its incident-response and scenario controls, and the hint panel and after-action report view; it displays information and forwards input but holds no logic. The simulation core holds an application controller that runs the scenario lifecycle; an incident-response controller that is the single entry point for user actions and rejects invalid ones; a simulation engine, the only component allowed to change simulation state; the in-memory simulated system state; the action log; and an objective evaluator. The AI integration layer holds the scenario generator; an NRP.ai API adapter, the only component with network access; the Pydantic validator; the scenario loader; the hint and after-action report generator; and local scenario fixtures that can be played when NRP.ai is unavailable. [[task:#53]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/53) [[task:#70]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/70)
+
+**Data model.** The data model (Figure 4) separates what a scenario is from what happens while it is played. A scenario configuration produces one scenario payload, which contains file artifacts, process records, network connections, system log entries and incident-response objectives. A simulation session loads one payload and owns its chronological action log entries, its hint requests and at most one after-action report. A session is one run of a scenario; because the application controller opens a new attempt each time a scenario starts or restarts, every attempt keeps its own action history. [[task:#56]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/56)
+
+**Key decisions and rejected alternatives.** Section 3 records the choice of an in-memory simulation over host-level sandbox execution, and of generated over static, handcrafted scenarios. The architecture adds six decisions, each made over the alternatives named here. An application controller coordinates the components, rather than the interface calling each one directly, so that the logic can be tested without opening a window. Built-in Trojan and ransomware behaviors run during play, rather than behavior defined by the AI, so the AI produces only starting data. Hints are generated live by the LLM only when the student asks, rather than pre-generated tiered hints stored in the scenario or hints that appear automatically. A scenario that fails validation is regenerated automatically, rather than showing the student the errors or returning them to configuration. Nothing is saved to disk, rather than writing action logs and reports to files. A scenario ends when all objectives are met or when the student chooses to finish, rather than only one of those.
+
+**Open questions and what is not designed yet.** Of the 18 open questions in the two specifications, four have been decided. The 14 still open include the specific Trojan and ransomware effects and when the Trojan activates ([[story:#29]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/29)); which actions count as identifying, containing, removing and recovering ([[story:#31]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/31)); what evidence will show that host files, processes and network settings were not modified ([[story:#30]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/30)); which malware categories and attack paths the configuration screen offers first ([[story:#33]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/33)); the exact fields of the full scenario schema ([[story:#34]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/34)); the NRP.ai API format, model and authentication method ([[story:#35]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/35)); which scenario fields may vary for identical parameters ([[story:#41]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/41)); and what information is left out of prompts, logs and reports. The architecture also leaves undesigned the retry limits and timeouts for generation, how LLM calls run without freezing the PySide6 window, and how the application responds if the simulation reaches an invalid state. The network activity viewer and the virtual file system are the components designed in the most detail so far. [[task:#112]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/112)
+
 ### Diagrams
 
 Figure references in this section correspond to design artifacts in `docs/design/`.
@@ -293,23 +307,40 @@ briefly what prototype v0 demonstrates today and how to run it.〉
 
 ## 6. Project Timeline
 
-> Identifies tasks (project objectives) to be performed, milestones to be
-> met, and the estimated number of hours for each task.
-
-〈**This is the plan for CPSC 491 next semester — the implementation timeline,
-not this semester's proposal work.** Identify the tasks (your objectives from
-§2), the milestones, and the estimated hours for each, in the order they will
-be built. State the assumptions it rests on (sponsor availability, data
-access, hardware).〉
+This is the implementation plan for CPSC 491 in spring, not this semester's proposal sprints. The objectives from §2 are built in five phases, ordered so that each phase builds on the one before it. Phase 1, Foundation, builds the foundation every other component depends on: the scenario schema, validation, loader, desktop shell, scenario controls and action log. Phase 2, Evidence views and live generation, adds the remaining evidence views and moves the riskiest dependency, live generation through NRP.ai, as early as the schema allows. Phase 3, Malware and response, adds malware behaviors with an isolation test for each, plus the response controls that act on them. Phase 4, AI feedback and variability, adds the AI feedback features that need a complete scenario and action log. Phase 5, the final week, is reserved for integration and the final demo.
 
 | Task (objective) | Milestone | Owner | Est. hours | Spring phase |
-|---|---|---|---|---|
-| 〈…〉 | 〈…〉 | 〈…〉 | 〈…〉 | 〈…〉 |
-| 〈…〉 | 〈…〉 | 〈…〉 | 〈…〉 | 〈…〉 |
+|-----------|----------------|--------|------|--------|
+| 2.2 Scenario schema ([[story:#34]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/34)) | Full schema covers files, processes, logs, network activity and objectives | jvillacorte | 12 | 1 (weeks 1–4) |
+| 2.4 Pydantic validation ([[story:#36]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/36)) | Valid scenarios load; invalid ones are rejected with a reason | jvillacorte | 20 | 1 (weeks 1–4) |
+| 2.5 Scenario loader ([[story:#37]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/37)) | A validated scenario populates every simulated component | danjobo | 20 | 1 (weeks 1–4) |
+| 1.1 Simulated desktop ([[story:#24]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/24)) | Desktop shell opens each component window | NguyenVGH | 20 | 1 (weeks 1–4) |
+| 1.2 Virtual file system ([[story:#25]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/25)) | File explorer reads the full schema and reflects later malware changes | alexgoodson-1991 | 20 | 1 (weeks 1–4) |
+| 1.9 Scenario controls ([[story:#32]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/32)) | Start, complete, restart and reset work end to end | NguyenVGH | 12 | 1 (weeks 1–4) |
+| 2.6 Action logging ([[story:#38]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/38)) | Every investigation and response action is recorded in order | NguyenVGH | 12 | 1 (weeks 1–4) |
+| 1.3 Process manager ([[story:#26]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/26)) | Inspect and terminate simulated processes | Jake-P-N | 12 | 2 (weeks 5–8) |
+| 1.4 System log viewer ([[story:#27]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/27)) | Timestamped events, including malware activity, are listed | Jake-P-N | 8 | 2 (weeks 5–8) |
+| 1.5 Network activity viewer ([[story:#28]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/28)) | Connections show addresses, ports and status | danjobo | 12 | 2 (weeks 5–8) |
+| 2.1 Scenario configuration ([[story:#33]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/33)) | Trainee selects malware type, difficulty and attack path | NguyenVGH | 12 | 2 (weeks 5–8) |
+| 2.3 NRP.ai LLM integration ([[story:#35]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/35)) | Live NRP.ai generation produces a scenario that passes validation | danjobo | 20 | 2 (weeks 5–8) |
+| 1.6 Simulated malware behaviors ([[story:#29]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/29)) | Two behaviors change simulated files, processes and network activity | danjobo | 20 | 3 (weeks 9–11) |
+| 1.7 Host-isolation tests ([[story:#30]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/30)) | A separate test per behavior shows no host change | alexgoodson-1991 | 20 | 3 (weeks 9–11) |
+| 1.8 Incident-response controls ([[story:#31]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/31)) | Identify, contain, remove and recover work on simulated threats | alexgoodson-1991 | 20 | 3 (weeks 9–11) |
+| 2.7 After-action report ([[story:#39]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/39)) | Report summarizes the attack, evaluates actions and suggests alternatives | NguyenVGH | 20 | 4 (weeks 12–14) |
+| 2.8 Optional hints ([[story:#40]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/40)) | Hints appear only on request and use scenario context | alexgoodson-1991 | 20 | 4 (weeks 12–14) |
+| 2.9 Scenario variability ([[story:#41]](https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad/issues/41)) | Three scenarios from identical inputs and three from different inputs validate | jvillacorte | 20 | 4 (weeks 12–14) |
+| Integration, final demo and report | Stable build, verified README and final submission | Whole team | 40 | 5 (week 15) |
 
-〈Do **not** put this fall's four proposal sprints here — those live on the
-project board and in `docs/sprint-reviews/`. This section answers "how does
-the system actually get built next semester?"〉
+Totals: Phase 1 116 hours, Phase 2 64, Phase 3 60, Phase 4 60, and 40 for wrap-up, about 340 hours in all. By owner, before the shared wrap-up: alexgoodson-1991 80, NguyenVGH 76, danjobo 72, jvillacorte 52, Jake-P-N 20.
+
+The timeline rests on these assumptions:
+
+- **Schedule.** A 15-week spring semester. Calendar dates will be set once the CPSC 491 schedule is published; the phases give the order and relative length.
+- **Estimates.** Hours are estimated from each story's points at about 4 hours per point, including tests and review. The team will replace these with its measured velocity after the first spring sprint.
+- **Owners.** Owners are the current story assignees on the project board. The team is rebalancing workload, so owners may change; the order of work does not depend on who owns it.
+- **Sponsor and data.** The project is independent and needs no sponsor time or sponsor dataset. All scenario data is generated or written by the team and is fictional.
+- **AI service.** NRP.ai access, an account and an API key are available by Phase 2. If they are not, the team continues with the local Ollama spike so Phase 3 is not blocked, and live NRP.ai integration moves later.
+- **Hardware.** Development runs on team members' own laptops with Python and PySide6; no special hardware or production hosting is needed.
 
 ## 7. AI Usage
 
