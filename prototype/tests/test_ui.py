@@ -197,3 +197,39 @@ def test_missing_scenario_file_reports_read_error(app, monkeypatch, tmp_path):
     assert window.controller.engine is None
     assert window.pages.currentIndex() == 0
     window.close()
+
+
+def test_managers_show_scripted_activity_and_containment(app, monkeypatch):
+    window = MainWindow()
+    window.start_button.click()
+    assert window.process_list.count() == 2
+    assert window.network_list.count() == 1
+    assert window.log_list.count() == 1
+    window.demo_button.click()
+    assert not window.demo_button.isEnabled()
+    assert window.process_list.count() == 3
+    assert window.network_list.count() == 2
+    assert window.log_list.count() == 2
+    window.log_list.setCurrentRow(1)
+    assert "Suspicious: Yes" in window.log_details.toPlainText()
+    window.process_list.setCurrentRow(2)
+    assert "PID: 313" in window.process_details.toPlainText()
+    window.network_list.setCurrentRow(1)
+    assert "203.0.113.42:4444" in window.network_details.toPlainText()
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
+    window.terminate_button.click()
+    assert window.process_list.count() == 3
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Yes)
+    window.terminate_button.click()
+    assert window.process_list.count() == 2
+    window.close_connection_button.click()
+    assert "CLOSED" in window.network_list.item(1).text()
+    assert not window.close_connection_button.isEnabled()
+    assert window.log_list.count() == 4
+    window.back_button.click()
+    window.start_button.click()
+    assert window.process_list.count() == 2
+    assert window.network_list.count() == 1
+    assert window.demo_button.isEnabled()
+    window.close()

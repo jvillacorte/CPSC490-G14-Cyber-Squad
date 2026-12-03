@@ -10,6 +10,16 @@ to the start screen and start the sample again or reload a JSON file to restore
 that scenario. Simulated paths are data; these actions do not operate on host
 files.
 
+The **Processes**, **Network**, and **System log** tabs show the same
+in-memory scenario. Select entries for details; terminate a running process
+or close a connection with confirmation. Closed connections remain visible.
+To demonstrate new activity, select **Run scripted malware event** in the
+sample: it adds a suspicious process, connection, and timestamped log entry.
+The button runs once per scenario and is disabled for scenarios without an
+event. File and containment actions also appear in the log. Restarting a
+scenario resets the simulation. No host processes or network connections are
+inspected or modified.
+
 ## Setup and run
 
 From a clean clone, using Python 3.10–3.13:
@@ -84,8 +94,8 @@ the server is unavailable, the response is malformed, or validation fails.
 It waits up to 180 seconds for the request. No API key is needed for the
 default local server. Generated content is untrusted data, never executed.
 
-The spike uses only `title`, `description`, and simulated text files; it is
-not the full scenario schema or an AI-backed GUI. Its tests use simulated
+The spike uses the same prototype schema, not the full scenario schema or an
+AI-backed GUI. Its tests use simulated
 responses and do not need Ollama. On Windows, a team member ran the command
 with Ollama 0.40.16 and `llama3.2`; it returned a scenario accepted by the
 minimal schema. This single run does not establish output quality, consistency,
@@ -95,17 +105,24 @@ complete the NRP.ai endpoint requirement in #79.
 
 ## Current limits
 
-The sample schema covers only a title, description, and text files. It is not
-the full scenario schema, and the GUI does not implement AI generation,
-malware behavior, deleting or creating directories, a process manager, network
-viewer, objective evaluation, or reports. Action history is held in memory
-only. File timestamps use the computer's clock when a scenario loads or a file
+The prototype schema is not the full scenario schema, and the GUI does not
+implement AI generation, a general malware behavior engine, deleting or
+creating directories, objective evaluation, or reports. The scripted event
+does not execute malware, run automatically, or simulate packets. Terminating
+a process does not automatically close its connections; close them separately.
+Logs and action history are held in memory only. Timestamps use the computer's
+clock. File timestamps are set when a scenario loads or a file
 is created; scenarios cannot set their own times yet, and files cannot be edited,
-so the modified time always equals the created time. Host isolation for future malware behaviors still needs its own tests;
-the included file-operation check covers only this slice.
+so the modified time always equals the created time. The isolation checks
+cover the implemented file, process, and network operations, not future
+malware behaviors.
 
 The [sample scenario](scenario/sample.py) illustrates the supported structure:
-nonempty `title` and `description` strings and a nonempty `files` array. Each
+nonempty `title` and `description` strings, a nonempty `files` array, and
+optional `processes`, `connections`, and a one-shot `malware_event`. Each
 file has a unique, absolute normalized virtual `path` and a string `contents`.
 Unexpected fields, invalid paths, and file/directory path conflicts are
-rejected before the state is replaced.
+rejected before the state is replaced. Process IDs and connection IDs must be
+unique, connection addresses and ports must be valid, and owning PIDs must
+refer to the corresponding simulated process. Older file-only scenarios remain
+supported; they start with empty process and network lists.

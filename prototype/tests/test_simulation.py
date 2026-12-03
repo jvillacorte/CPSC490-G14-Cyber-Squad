@@ -1,6 +1,7 @@
 import builtins
 import hashlib
 import os
+import socket
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -103,3 +104,49 @@ def test_simulated_file_actions_do_not_touch_host_files(tmp_path, monkeypatch):
 
     assert host_file.read_text() == "host file remains unchanged"
     assert list(tmp_path.iterdir()) == [host_file]
+
+
+def test_scripted_malware_and_containment_update_state_and_logs(monkeypatch):
+    engine = SimulationEngine(Scenario.model_validate(SAMPLE_SCENARIO))
+    updates = []
+    engine.subscribe(lambda: updates.append((len(engine.processes), len(engine.events))))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Simulation attempted a host process or network operation")
+
+    monkeypatch.setattr(os, "kill", forbidden)
+    monkeypatch.setattr(socket, "socket", forbidden)
+    engine.run_malware_event()
+    assert updates[-1] == (3, 2)
+    assert engine.processes[-1].process.suspicious
+    assert engine.connections[-1].pid == 313
+    assert engine.events[-1].event_type == "MALWARE"
+    assert engine.events[-1].suspicious
+
+    engine.terminate_process(313)
+    engine.close_connection("update-1")
+    assert engine.processes[-1].status == "TERMINATED"
+    assert engine.connections[-1].status == "CLOSED"
+    assert [event.event_type for event in engine.events][-2:] == [
+        "PROCESS_TERMINATE", "CONNECTION_CLOSE"
+    ]
+    before = (engine.processes, engine.connections, engine.events, list(updates))
+    with pytest.raises(ValueError, match="not running"):
+        engine.terminate_process(313)
+    with pytest.raises(ValueError, match="not running"):
+        engine.terminate_process(999)
+    with pytest.raises(ValueError, match="not open"):
+        engine.close_connection("update-1")
+    with pytest.raises(ValueError, match="No scripted"):
+        engine.run_malware_event()
+    assert (engine.processes, engine.connections, engine.events, updates) == before
+
+
+def test_event_log_is_chronological():
+    times = iter([
+        datetime(2026, 1, 2, tzinfo=timezone.utc),
+        datetime(2026, 1, 1, tzinfo=timezone.utc),
+    ])
+    engine = SimulationEngine(Scenario.model_validate(SAMPLE_SCENARIO), clock=lambda: next(times))
+    engine.run_malware_event()
+    assert [event.event_type for event in engine.events] == ["MALWARE", "SYSTEM"]
