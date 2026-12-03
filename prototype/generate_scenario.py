@@ -11,6 +11,7 @@ from scenario.models import MalwareEvent, Scenario, SimulatedConnection, Simulat
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 TIMEOUT_SECONDS = 180
+MAX_ATTEMPTS = 3
 PROMPT = (
     "Create a fictional beginner cybersecurity investigation scenario. "
     "Return only a JSON object matching the supplied schema. "
@@ -45,26 +46,49 @@ class GeneratedScenario(Scenario):
 
 
 def generate_scenario(model: str) -> GeneratedScenario:
+    messages = [{"role": "user", "content": PROMPT}]
     payload = {
         "model": model,
-        "messages": [{"role": "user", "content": PROMPT}],
+        "messages": messages,
         "format": GeneratedScenario.model_json_schema(),
         "stream": False,
     }
-    request = Request(
-        OLLAMA_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        envelope = json.load(response)
-    if not isinstance(envelope, dict) or not isinstance(envelope.get("message"), dict):
-        raise ValueError("Ollama response has no message object")
-    content = envelope["message"].get("content")
-    if not isinstance(content, str) or not content:
-        raise ValueError("Ollama response has no scenario content")
-    return GeneratedScenario.model_validate_json(content)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        request = Request(
+            OLLAMA_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+            envelope = json.load(response)
+        if not isinstance(envelope, dict) or not isinstance(envelope.get("message"), dict):
+            raise ValueError("Ollama response has no message object")
+        content = envelope["message"].get("content")
+        if not isinstance(content, str) or not content:
+            raise ValueError("Ollama response has no scenario content")
+        try:
+            return GeneratedScenario.model_validate_json(content)
+        except ValidationError as error:
+            if attempt == MAX_ATTEMPTS:
+                raise
+            issues = []
+            for issue in error.errors(include_url=False, include_input=False):
+                location = ".".join(str(part) for part in issue["loc"]) or "scenario"
+                issues.append(f"{location}: {issue['msg']}")
+            print(
+                f"Scenario validation failed; asking Ollama to correct it "
+                f"(attempt {attempt + 1}/{MAX_ATTEMPTS}).",
+                file=sys.stderr,
+            )
+            messages.extend([
+                {"role": "assistant", "content": content},
+                {"role": "user", "content": (
+                    "Correct the following validation errors and return the entire "
+                    "corrected JSON object only:\n" + "\n".join(issues)
+                )},
+            ])
+    raise RuntimeError("Scenario generation attempts exhausted")
 
 
 def main(argv: list[str] | None = None) -> int:

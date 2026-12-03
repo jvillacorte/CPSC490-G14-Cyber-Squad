@@ -66,6 +66,44 @@ def test_local_http_request_validates_response(monkeypatch, capsys):
         server.server_close()
 
 
+def test_invalid_pid_is_sent_back_for_correction(monkeypatch, capsys):
+    invalid = deepcopy(SAMPLE_SCENARIO)
+    invalid["malware_event"]["connection"]["pid"] = 999
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append(json.loads(request.data))
+        data = invalid if len(requests) == 1 else SAMPLE_SCENARIO
+        return response_with_content(json.dumps(data))
+
+    monkeypatch.setattr(generate_scenario, "urlopen", fake_urlopen)
+    assert generate_scenario.main(["--model", "example-model"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out) == SAMPLE_SCENARIO
+    assert "attempt 2/3" in output.err
+    assert len(requests) == 2
+    messages = requests[1]["messages"]
+    assert json.loads(messages[-2]["content"]) == invalid
+    assert "Malware connection must belong to its process" in messages[-1]["content"]
+
+
+def test_repeated_invalid_responses_are_rejected_after_limit(monkeypatch, capsys):
+    invalid = deepcopy(SAMPLE_SCENARIO)
+    invalid["malware_event"]["connection"]["pid"] = 999
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append(json.loads(request.data))
+        return response_with_content(json.dumps(invalid))
+
+    monkeypatch.setattr(generate_scenario, "urlopen", fake_urlopen)
+    assert generate_scenario.main(["--model", "example-model"]) == 1
+    output = capsys.readouterr()
+    assert not output.out
+    assert "Malware connection must belong to its process" in output.err
+    assert len(requests) == generate_scenario.MAX_ATTEMPTS
+
+
 def test_generated_json_loads_and_supports_managers(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(
         generate_scenario, "urlopen",

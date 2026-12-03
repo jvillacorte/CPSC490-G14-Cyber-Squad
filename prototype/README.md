@@ -94,11 +94,12 @@ suspicious process and an open connection. Process IDs, connection IDs, and
 connection ownership must satisfy the sandbox's validation rules. The event
 and containment actions create system log entries in the sandbox; the JSON
 does not provide log entries. Older file-only scenarios can still be loaded
-in the GUI, but the generator rejects incomplete output. Validation errors
-are reported on standard error; rerun generation if the model returns invalid
-data. The command prints validated JSON, or exits nonzero if the server is
+in the GUI, but the generator rejects incomplete output. If validation fails,
+the generator asks Ollama to correct its response, for up to three attempts.
+Progress and final validation errors are reported on standard error. The
+command prints validated JSON, or exits nonzero if the server is
 unavailable, the response is malformed, or validation fails.
-It waits up to 180 seconds for the request. No API key is needed for the
+Each request can take up to 180 seconds. No API key is needed for the
 default local server. Generated content is untrusted data, never executed.
 
 The spike uses the prototype schema with additional generator requirements,
