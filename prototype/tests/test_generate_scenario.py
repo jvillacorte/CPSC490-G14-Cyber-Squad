@@ -84,13 +84,61 @@ def test_event_connection_pid_is_aligned_and_validated(monkeypatch, capsys, pid)
     assert generate_scenario.main(["--model", "example-model"]) == 0
     output = capsys.readouterr()
     assert json.loads(output.out) == SAMPLE_SCENARIO
-    assert "Aligned the scripted event connection" in output.err
+    assert "aligned the scripted event connection" in output.err
     assert len(requests) == 1
+
+
+def test_duplicate_ids_are_repaired_without_losing_connections(monkeypatch, capsys):
+    data = deepcopy(SAMPLE_SCENARIO)
+    data["malware_event"]["process"]["pid"] = 202
+    data["malware_event"]["connection"]["pid"] = 202
+    data["malware_event"]["connection"]["id"] = "browser-1"
+    extra = deepcopy(data["connections"][0])
+    extra["id"] = "browser-1-2"
+    data["connections"].append(extra)
+    duplicate = deepcopy(data["connections"][0])
+    data["connections"].append(duplicate)
+    monkeypatch.setattr(
+        generate_scenario, "urlopen",
+        lambda *args, **kwargs: response_with_content(json.dumps(data)),
+    )
+    assert generate_scenario.main(["--model", "example-model"]) == 0
+    output = capsys.readouterr()
+    generated = json.loads(output.out)
+    event = generated["malware_event"]
+    assert event["process"]["pid"] not in [p["pid"] for p in generated["processes"]]
+    assert event["connection"]["pid"] == event["process"]["pid"]
+    ids = [c["id"] for c in generated["connections"]] + [event["connection"]["id"]]
+    assert ids == ["browser-1", "browser-1-2", "browser-1-3", "browser-1-4"]
+    assert "assigned a new PID" in output.err
+    assert "assigned a new connection ID" in output.err
+    controller = SimulationController()
+    controller.start_scenario(generated)
+    controller.run_malware_event()
+    controller.terminate_process(event["process"]["pid"])
+    controller.close_connection(event["connection"]["id"])
+    assert len(controller.connections()) == 4
+
+
+def test_duplicate_unreferenced_initial_process_is_reassigned(monkeypatch, capsys):
+    data = deepcopy(SAMPLE_SCENARIO)
+    data["processes"].append(deepcopy(data["processes"][0]))
+    monkeypatch.setattr(
+        generate_scenario, "urlopen",
+        lambda *args, **kwargs: response_with_content(json.dumps(data)),
+    )
+    assert generate_scenario.main(["--model", "example-model"]) == 0
+    output = capsys.readouterr()
+    generated = json.loads(output.out)
+    pids = [p["pid"] for p in generated["processes"]]
+    assert len(pids) == len(set(pids))
+    assert generated["connections"][0]["pid"] == 202
+    assert "unreferenced initial process" in output.err
 
 
 def test_invalid_scenario_is_sent_back_for_correction(monkeypatch, capsys):
     invalid = deepcopy(SAMPLE_SCENARIO)
-    invalid["malware_event"]["connection"]["id"] = "browser-1"
+    invalid["processes"][0]["pid"] = 202
     requests = []
 
     def fake_urlopen(request, timeout):
@@ -106,13 +154,13 @@ def test_invalid_scenario_is_sent_back_for_correction(monkeypatch, capsys):
     assert len(requests) == 2
     messages = requests[1]["messages"]
     assert json.loads(messages[-2]["content"]) == invalid
-    assert "Process IDs and connection IDs must be unique" in messages[-1]["content"]
+    assert "Process IDs must be unique" in messages[-1]["content"]
 
 
 def test_repeated_invalid_responses_are_rejected_after_limit(monkeypatch, capsys):
     invalid = deepcopy(SAMPLE_SCENARIO)
     invalid["malware_event"]["connection"]["pid"] = 999
-    invalid["malware_event"]["connection"]["id"] = "browser-1"
+    invalid["processes"][0]["pid"] = 202
     requests = []
 
     def fake_urlopen(request, timeout):
@@ -123,7 +171,7 @@ def test_repeated_invalid_responses_are_rejected_after_limit(monkeypatch, capsys
     assert generate_scenario.main(["--model", "example-model"]) == 1
     output = capsys.readouterr()
     assert not output.out
-    assert "Process IDs and connection IDs must be unique" in output.err
+    assert "Process IDs must be unique" in output.err
     assert len(requests) == generate_scenario.MAX_ATTEMPTS
 
 
@@ -167,8 +215,8 @@ def test_generated_json_loads_and_supports_managers(monkeypatch, capsys, tmp_pat
          "event connection must be open"),
         (lambda data: data["malware_event"]["connection"].update(pid="999"),
          "Input should be a valid integer"),
-        (lambda data: data["malware_event"]["connection"].update(id="browser-1"),
-         "Process IDs and connection IDs must be unique"),
+        (lambda data: data["processes"][0].update(pid=202),
+         "Process IDs must be unique"),
         (lambda data: data["connections"][0].update(pid=999),
          "Initial connections must reference an initial process"),
     ],

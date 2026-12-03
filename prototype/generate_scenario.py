@@ -45,30 +45,92 @@ class GeneratedScenario(Scenario):
         return self
 
 
-def align_event_connection_pid(content: str) -> str:
+def normalize_generated_ids(content: str) -> str:
     try:
         data = json.loads(content)
     except (ValueError, UnicodeDecodeError):
         return content
     if not isinstance(data, dict):
         return content
+    changes = []
+    initial_processes = data.get("processes")
+    initial_connections = data.get("connections")
     event = data.get("malware_event")
+    if not isinstance(initial_processes, list) or not isinstance(initial_connections, list):
+        return content
     if not isinstance(event, dict):
         return content
     process, connection = event.get("process"), event.get("connection")
     if not isinstance(process, dict) or not isinstance(connection, dict):
         return content
+
+    pids = {
+        p["pid"] for p in initial_processes + [process]
+        if isinstance(p, dict) and type(p.get("pid")) is int and p["pid"] > 0
+    }
+
+    def new_pid() -> int:
+        candidate = 1
+        while candidate in pids:
+            candidate += 1
+        pids.add(candidate)
+        return candidate
+
+    referenced = {
+        c["pid"] for c in initial_connections
+        if isinstance(c, dict) and type(c.get("pid")) is int
+    }
+    seen_pids = set()
+    for initial in initial_processes:
+        if not isinstance(initial, dict):
+            continue
+        pid = initial.get("pid")
+        if type(pid) is not int or pid <= 0:
+            continue
+        if pid in seen_pids and pid not in referenced:
+            initial["pid"] = new_pid()
+            changes.append("assigned a new PID to an unreferenced initial process")
+        seen_pids.add(pid)
+
     pid = process.get("pid")
     connection_pid = connection.get("pid")
+    if type(pid) is int and pid > 0 and pid in seen_pids:
+        pid = new_pid()
+        process["pid"] = pid
+        changes.append("assigned a new PID to the scripted event process")
     if (
         type(pid) is int and pid > 0
         and (connection_pid is None or type(connection_pid) is int)
         and connection_pid != pid
     ):
         connection["pid"] = pid
+        changes.append("aligned the scripted event connection's PID with its process")
+
+    connections = initial_connections + [connection]
+    ids = {
+        c["id"] for c in connections
+        if isinstance(c, dict) and isinstance(c.get("id"), str) and c["id"]
+    }
+    seen_ids = set()
+    for item in connections:
+        if not isinstance(item, dict):
+            continue
+        identifier = item.get("id")
+        if not isinstance(identifier, str) or not identifier:
+            continue
+        if identifier in seen_ids:
+            suffix = 2
+            while f"{identifier}-{suffix}" in ids:
+                suffix += 1
+            item["id"] = f"{identifier}-{suffix}"
+            ids.add(item["id"])
+            changes.append("assigned a new connection ID")
+        seen_ids.add(identifier)
+
+    if changes:
         print(
-            "Aligned the scripted event connection's PID with its process; "
-            "validating the complete scenario.",
+            "Adjusted generated identifiers: " + "; ".join(changes)
+            + ". Validating the complete scenario.",
             file=sys.stderr,
         )
         return json.dumps(data)
@@ -98,7 +160,7 @@ def generate_scenario(model: str) -> GeneratedScenario:
         if not isinstance(content, str) or not content:
             raise ValueError("Ollama response has no scenario content")
         try:
-            return GeneratedScenario.model_validate_json(align_event_connection_pid(content))
+            return GeneratedScenario.model_validate_json(normalize_generated_ids(content))
         except ValidationError as error:
             if attempt == MAX_ATTEMPTS:
                 raise

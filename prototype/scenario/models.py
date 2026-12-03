@@ -88,8 +88,10 @@ class Scenario(BaseModel):
             ids.append(self.malware_event.connection.id)
             if self.malware_event.connection.pid != self.malware_event.process.pid:
                 raise ValueError("Malware connection must belong to its process")
-        if len(pids) != len(set(pids)) or len(ids) != len(set(ids)):
-            raise ValueError("Process IDs and connection IDs must be unique")
+        if len(pids) != len(set(pids)):
+            raise ValueError("Process IDs must be unique; duplicate IDs make ownership ambiguous")
+        if len(ids) != len(set(ids)):
+            raise ValueError("Connection IDs must be unique")
         initial_pids = {process.pid for process in self.processes}
         if any(c.pid is not None and c.pid not in initial_pids for c in self.connections):
             raise ValueError("Initial connections must reference an initial process")

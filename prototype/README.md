@@ -96,8 +96,12 @@ and containment actions create system log entries in the sandbox; the JSON
 does not provide log entries. Older file-only scenarios can still be loaded
 in the GUI, but the generator rejects incomplete output. If the event
 connection's PID is missing, null, or differs from its process PID, the
-generator sets it to the event process PID and reports the correction on
-standard error. The entire result is still validated. If validation fails,
+generator sets it to the event process PID. It also assigns unique IDs to
+duplicate connections, the event process, and unreferenced initial processes.
+If duplicate initial process IDs are referenced by a connection, ownership is
+ambiguous and the generator asks the model to correct them instead. Corrections
+are reported on standard error and the entire result is still validated. If
+validation fails,
 the generator asks Ollama to correct its response, for up to three attempts.
 Progress and final validation errors are reported on standard error. The
 command prints validated JSON, or exits nonzero if the server is
