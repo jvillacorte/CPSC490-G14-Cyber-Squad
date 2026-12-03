@@ -88,6 +88,24 @@ def test_event_connection_pid_is_aligned_and_validated(monkeypatch, capsys, pid)
     assert len(requests) == 1
 
 
+@pytest.mark.parametrize("suspicious", [False, "missing"])
+def test_event_process_is_marked_suspicious(monkeypatch, capsys, suspicious):
+    data = deepcopy(SAMPLE_SCENARIO)
+    process = data["malware_event"]["process"]
+    if suspicious == "missing":
+        del process["suspicious"]
+    else:
+        process["suspicious"] = suspicious
+    monkeypatch.setattr(
+        generate_scenario, "urlopen",
+        lambda *args, **kwargs: response_with_content(json.dumps(data)),
+    )
+    assert generate_scenario.main(["--model", "example-model"]) == 0
+    output = capsys.readouterr()
+    assert json.loads(output.out)["malware_event"]["process"]["suspicious"] is True
+    assert "marked the scripted event process as suspicious" in output.err
+
+
 def test_duplicate_ids_are_repaired_without_losing_connections(monkeypatch, capsys):
     data = deepcopy(SAMPLE_SCENARIO)
     data["malware_event"]["process"]["pid"] = 202
@@ -209,8 +227,8 @@ def test_generated_json_loads_and_supports_managers(monkeypatch, capsys, tmp_pat
         (lambda data: data.pop("malware_event"), "malware_event"),
         (lambda data: data["connections"][0].update(status="CLOSED"),
          "initial connection must be open"),
-        (lambda data: data["malware_event"]["process"].update(suspicious=False),
-         "event process must be suspicious"),
+        (lambda data: data["malware_event"]["process"].update(suspicious="false"),
+         "Input should be a valid boolean"),
         (lambda data: data["malware_event"]["connection"].update(status="CLOSED"),
          "event connection must be open"),
         (lambda data: data["malware_event"]["connection"].update(pid="999"),

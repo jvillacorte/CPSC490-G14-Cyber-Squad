@@ -98,6 +98,8 @@ in the GUI, but the generator rejects incomplete output. If the event
 connection's PID is missing, null, or differs from its process PID, the
 generator sets it to the event process PID. It also assigns unique IDs to
 duplicate connections, the event process, and unreferenced initial processes.
+The scripted event process is marked suspicious if the model omits the flag
+or sets it to false.
 If duplicate initial process IDs are referenced by a connection, ownership is
 ambiguous and the generator asks the model to correct them instead. Corrections
 are reported on standard error and the entire result is still validated. If

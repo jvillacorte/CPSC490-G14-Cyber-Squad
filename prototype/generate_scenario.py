@@ -45,7 +45,7 @@ class GeneratedScenario(Scenario):
         return self
 
 
-def normalize_generated_ids(content: str) -> str:
+def normalize_generated_scenario(content: str) -> str:
     try:
         data = json.loads(content)
     except (ValueError, UnicodeDecodeError):
@@ -63,6 +63,10 @@ def normalize_generated_ids(content: str) -> str:
     process, connection = event.get("process"), event.get("connection")
     if not isinstance(process, dict) or not isinstance(connection, dict):
         return content
+
+    if "suspicious" not in process or process["suspicious"] is False:
+        process["suspicious"] = True
+        changes.append("marked the scripted event process as suspicious")
 
     pids = {
         p["pid"] for p in initial_processes + [process]
@@ -129,7 +133,7 @@ def normalize_generated_ids(content: str) -> str:
 
     if changes:
         print(
-            "Adjusted generated identifiers: " + "; ".join(changes)
+            "Adjusted generated scenario: " + "; ".join(changes)
             + ". Validating the complete scenario.",
             file=sys.stderr,
         )
@@ -160,7 +164,7 @@ def generate_scenario(model: str) -> GeneratedScenario:
         if not isinstance(content, str) or not content:
             raise ValueError("Ollama response has no scenario content")
         try:
-            return GeneratedScenario.model_validate_json(normalize_generated_ids(content))
+            return GeneratedScenario.model_validate_json(normalize_generated_scenario(content))
         except ValidationError as error:
             if attempt == MAX_ATTEMPTS:
                 raise
