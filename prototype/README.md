@@ -94,7 +94,10 @@ suspicious process and an open connection. Process IDs, connection IDs, and
 connection ownership must satisfy the sandbox's validation rules. The event
 and containment actions create system log entries in the sandbox; the JSON
 does not provide log entries. Older file-only scenarios can still be loaded
-in the GUI, but the generator rejects incomplete output. If validation fails,
+in the GUI, but the generator rejects incomplete output. If the event
+connection's PID is missing, null, or differs from its process PID, the
+generator sets it to the event process PID and reports the correction on
+standard error. The entire result is still validated. If validation fails,
 the generator asks Ollama to correct its response, for up to three attempts.
 Progress and final validation errors are reported on standard error. The
 command prints validated JSON, or exits nonzero if the server is

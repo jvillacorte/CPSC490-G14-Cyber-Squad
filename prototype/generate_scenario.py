@@ -45,6 +45,36 @@ class GeneratedScenario(Scenario):
         return self
 
 
+def align_event_connection_pid(content: str) -> str:
+    try:
+        data = json.loads(content)
+    except (ValueError, UnicodeDecodeError):
+        return content
+    if not isinstance(data, dict):
+        return content
+    event = data.get("malware_event")
+    if not isinstance(event, dict):
+        return content
+    process, connection = event.get("process"), event.get("connection")
+    if not isinstance(process, dict) or not isinstance(connection, dict):
+        return content
+    pid = process.get("pid")
+    connection_pid = connection.get("pid")
+    if (
+        type(pid) is int and pid > 0
+        and (connection_pid is None or type(connection_pid) is int)
+        and connection_pid != pid
+    ):
+        connection["pid"] = pid
+        print(
+            "Aligned the scripted event connection's PID with its process; "
+            "validating the complete scenario.",
+            file=sys.stderr,
+        )
+        return json.dumps(data)
+    return content
+
+
 def generate_scenario(model: str) -> GeneratedScenario:
     messages = [{"role": "user", "content": PROMPT}]
     payload = {
@@ -68,7 +98,7 @@ def generate_scenario(model: str) -> GeneratedScenario:
         if not isinstance(content, str) or not content:
             raise ValueError("Ollama response has no scenario content")
         try:
-            return GeneratedScenario.model_validate_json(content)
+            return GeneratedScenario.model_validate_json(align_event_connection_pid(content))
         except ValidationError as error:
             if attempt == MAX_ATTEMPTS:
                 raise
