@@ -87,19 +87,27 @@ only when selected; simulated file operations remain in memory. The app
 validates the file again, reports errors without replacing the active
 simulation, and opens `/home/student` when present or `/` otherwise.
 
-The command sends a fictional-scenario prompt and the current minimal Pydantic
-JSON schema to `http://127.0.0.1:11434/api/chat`. It prints the validated
-scenario as JSON, or reports an error to standard error and exits nonzero if
-the server is unavailable, the response is malformed, or validation fails.
+The command sends a fictional-scenario prompt and a Pydantic JSON schema to
+`http://127.0.0.1:11434/api/chat`. Generated scenarios must include files,
+initial processes, an open initial connection, and a scripted event with a
+suspicious process and an open connection. Process IDs, connection IDs, and
+connection ownership must satisfy the sandbox's validation rules. The event
+and containment actions create system log entries in the sandbox; the JSON
+does not provide log entries. Older file-only scenarios can still be loaded
+in the GUI, but the generator rejects incomplete output. Validation errors
+are reported on standard error; rerun generation if the model returns invalid
+data. The command prints validated JSON, or exits nonzero if the server is
+unavailable, the response is malformed, or validation fails.
 It waits up to 180 seconds for the request. No API key is needed for the
 default local server. Generated content is untrusted data, never executed.
 
-The spike uses the same prototype schema, not the full scenario schema or an
-AI-backed GUI. Its tests use simulated
+The spike uses the prototype schema with additional generator requirements,
+not the full scenario schema or an AI-backed GUI. Its tests use simulated
 responses and do not need Ollama. On Windows, a team member ran the command
-with Ollama 0.40.16 and `llama3.2`; it returned a scenario accepted by the
-minimal schema. This single run does not establish output quality, consistency,
-or performance. The output included a `.pdf` path with text contents, though
+with Ollama 0.40.16 and `llama3.2` before the manager requirements were added;
+it returned a scenario accepted by the earlier schema. This single run does
+not establish output quality, consistency, or performance. The output
+included a `.pdf` path with text contents, though
 binary-file handling is not implemented. This local experiment does not
 complete the NRP.ai endpoint requirement in #79.
 
