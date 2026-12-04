@@ -35,8 +35,8 @@ jobs:
     name: Repository harness
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Run gates
@@ -56,8 +56,8 @@ jobs:
     if: github.repository == 'kyoungshin/CPSC490'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Export the team copy and run the gates on it
@@ -72,7 +72,7 @@ jobs:
     name: Prototype build & tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       # --- Node prototypes -------------------------------------------------
       - name: Detect Node project
@@ -105,7 +105,7 @@ jobs:
         run: |
           if [ -f prototype/requirements.txt ] || [ -f prototype/pyproject.toml ]; then
             echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: steps.py.outputs.found == 'true'
         with:
           python-version: "3.12"
