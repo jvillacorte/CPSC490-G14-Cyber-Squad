@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -72,10 +73,14 @@ class MainWindow(QMainWindow):
         self.description.setWordWrap(True)
         layout.addWidget(self.title)
         layout.addWidget(self.description)
-        layout.addWidget(QLabel("Simulated files"))
+        self.tabs = QTabWidget()
+        layout.addWidget(self.tabs)
+        file_page = QWidget()
+        file_layout = QVBoxLayout(file_page)
+        file_layout.addWidget(QLabel("Simulated files"))
 
         self.directory_label = QLabel()
-        layout.addWidget(self.directory_label)
+        file_layout.addWidget(self.directory_label)
         files_layout = QHBoxLayout()
         self.file_list = QListWidget()
         self.file_list.currentItemChanged.connect(self._selection_changed)
@@ -84,7 +89,7 @@ class MainWindow(QMainWindow):
         self.details.setPlaceholderText("Select a simulated file to inspect it.")
         files_layout.addWidget(self.file_list)
         files_layout.addWidget(self.details)
-        layout.addLayout(files_layout)
+        file_layout.addLayout(files_layout)
 
         actions = QHBoxLayout()
         self.up_button = QPushButton("Up")
@@ -97,11 +102,155 @@ class MainWindow(QMainWindow):
         self.delete_button.setEnabled(False)
         self.delete_button.clicked.connect(self._delete_selected)
         actions.addWidget(self.delete_button)
+        file_layout.addLayout(actions)
+        self.tabs.addTab(file_page, "Files")
+        self._build_managers()
+
+        footer = QHBoxLayout()
+        self.demo_button = QPushButton("Run scripted malware event")
+        self.demo_button.clicked.connect(self._run_malware_event)
+        footer.addWidget(self.demo_button)
+        footer.addWidget(QLabel("All activity is simulated."))
         self.back_button = QPushButton("Back to start")
         self.back_button.clicked.connect(lambda: self.pages.setCurrentIndex(0))
-        actions.addWidget(self.back_button)
-        layout.addLayout(actions)
+        footer.addWidget(self.back_button)
+        layout.addLayout(footer)
         self.pages.addWidget(page)
+
+    def _build_managers(self) -> None:
+        def make_view(title: str) -> tuple[QVBoxLayout, QListWidget, QPlainTextEdit]:
+            page = QWidget()
+            layout = QVBoxLayout(page)
+            content = QHBoxLayout()
+            listing = QListWidget()
+            details = QPlainTextEdit()
+            details.setReadOnly(True)
+            details.setPlaceholderText("Select an item for details.")
+            content.addWidget(listing)
+            content.addWidget(details)
+            layout.addLayout(content)
+            self.tabs.addTab(page, title)
+            return layout, listing, details
+
+        layout, self.process_list, self.process_details = make_view("Processes")
+        self.process_list.currentItemChanged.connect(self._process_selected)
+        self.terminate_button = QPushButton("Terminate simulated process")
+        self.terminate_button.clicked.connect(self._terminate_process)
+        layout.addWidget(self.terminate_button)
+
+        layout, self.network_list, self.network_details = make_view("Network")
+        self.network_list.currentItemChanged.connect(self._connection_selected)
+        self.close_connection_button = QPushButton("Close simulated connection")
+        self.close_connection_button.clicked.connect(self._close_connection)
+        layout.addWidget(self.close_connection_button)
+
+        _, self.log_list, self.log_details = make_view("System log")
+        self.log_list.currentItemChanged.connect(self._event_selected)
+
+    def _refresh_managers(self) -> None:
+        def populate(widget: QListWidget, entries: list[tuple[str, object]]) -> None:
+            current = widget.currentItem()
+            selected = current.data(Qt.ItemDataRole.UserRole) if current else None
+            with QSignalBlocker(widget):
+                widget.clear()
+                for label, key in entries:
+                    item = QListWidgetItem(label)
+                    item.setData(Qt.ItemDataRole.UserRole, key)
+                    widget.addItem(item)
+                    if key == selected:
+                        widget.setCurrentItem(item)
+
+        populate(self.process_list, [
+            (f"{state.process.name}  |  PID {state.process.pid}  |  {state.status}",
+             state.process.pid)
+            for state in self.controller.processes() if state.status == "RUNNING"
+        ])
+        populate(self.network_list, [
+            (f"{c.source_ip}:{c.source_port} → {c.destination_ip}:{c.destination_port}  |  {c.status}", c.id)
+            for c in self.controller.connections()
+        ])
+        populate(self.log_list, [
+            (f"{event.recorded_at.isoformat()}  |  {event.event_type}  |  {event.description}", event)
+            for event in self.controller.events()
+        ])
+        self._process_selected(self.process_list.currentItem())
+        self._connection_selected(self.network_list.currentItem())
+        self._event_selected(self.log_list.currentItem())
+        self.demo_button.setEnabled(self.controller.engine.malware_event_available)
+
+    def _process_selected(self, item: QListWidgetItem | None) -> None:
+        self.terminate_button.setEnabled(item is not None)
+        self.process_details.clear()
+        if item is not None:
+            pid = item.data(Qt.ItemDataRole.UserRole)
+            state = next(state for state in self.controller.processes() if state.process.pid == pid)
+            process = state.process
+            self.process_details.setPlainText(
+                f"Name: {process.name}\nPID: {pid}\nStatus: {state.status}\n"
+                f"Suspicious: {'Yes' if process.suspicious else 'No'}\n\n{process.description}"
+            )
+
+    def _connection_selected(self, item: QListWidgetItem | None) -> None:
+        self.network_details.clear()
+        self.close_connection_button.setEnabled(False)
+        if item is not None:
+            connection = next(c for c in self.controller.connections()
+                              if c.id == item.data(Qt.ItemDataRole.UserRole))
+            self.close_connection_button.setEnabled(connection.status != "CLOSED")
+            self.network_details.setPlainText(
+                f"Connection: {connection.id}\nProtocol: {connection.protocol}\n"
+                f"Source: {connection.source_ip}:{connection.source_port}\n"
+                f"Destination: {connection.destination_ip}:{connection.destination_port}\n"
+                f"Status: {connection.status}\nOwning PID: {connection.pid if connection.pid is not None else 'Unknown'}\n\n"
+                f"{connection.description}"
+            )
+
+    def _event_selected(self, item: QListWidgetItem | None) -> None:
+        self.log_details.clear()
+        if item is not None:
+            event = item.data(Qt.ItemDataRole.UserRole)
+            self.log_details.setPlainText(
+                f"Timestamp: {event.recorded_at.isoformat()}\nType: {event.event_type}\n"
+                f"Suspicious: {'Yes' if event.suspicious else 'No'}\n\n{event.description}"
+            )
+
+    def _terminate_process(self) -> None:
+        item = self.process_list.currentItem()
+        if item is None:
+            return
+        pid = item.data(Qt.ItemDataRole.UserRole)
+        if QMessageBox.question(self, "Terminate simulated process",
+                f"Terminate simulated PID {pid}? Host processes are unaffected.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.controller.terminate_process(pid)
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot terminate process", str(error))
+            self._refresh_managers()
+
+    def _close_connection(self) -> None:
+        item = self.network_list.currentItem()
+        if item is None:
+            return
+        connection_id = item.data(Qt.ItemDataRole.UserRole)
+        if QMessageBox.question(self, "Close simulated connection",
+                f"Close {connection_id}? Host connections are unaffected.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.controller.close_connection(connection_id)
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot close connection", str(error))
+            self._refresh_managers()
+
+    def _run_malware_event(self) -> None:
+        try:
+            self.controller.run_malware_event()
+        except ValueError as error:
+            QMessageBox.warning(self, "Cannot run scripted event", str(error))
 
     def _start_scenario(self) -> None:
         self._show_scenario(SAMPLE_SCENARIO)
@@ -131,6 +280,9 @@ class MainWindow(QMainWindow):
 
         self.title.setText(scenario.title)
         self.description.setText(scenario.description)
+        self.controller.engine.subscribe(self._refresh_managers)
+        self.tabs.setCurrentIndex(0)
+        self._refresh_managers()
         initial_directory = (
             "/home/student"
             if any(file.path.startswith("/home/student/") for file in scenario.files)

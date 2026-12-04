@@ -65,3 +65,17 @@ def test_restart_restores_files_and_separate_action_history():
     assert len(controller.file_paths()) == 2
     assert previous_engine.actions[0].action_type == "FILE_DELETE"
     assert controller.engine.actions == ()
+
+
+@pytest.mark.parametrize("change", [
+    lambda data: data["connections"][0].update(source_port=65536),
+    lambda data: data["connections"][0].update(destination_ip="not-an-ip"),
+    lambda data: data["connections"][0].update(pid=999),
+    lambda data: data["malware_event"]["process"].update(pid=101),
+    lambda data: data["malware_event"]["connection"].update(pid=202),
+])
+def test_reject_invalid_simulated_activity(change):
+    data = deepcopy(SAMPLE_SCENARIO)
+    change(data)
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(data)

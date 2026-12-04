@@ -37,7 +37,7 @@ Refresh `issues.json` before each export so the appendix uses current issue titl
 
 ## Project summary
 
-Cyber Sandbox is a proposed AI-assisted cybersecurity training environment using an in-memory simulated desktop, not a virtual machine. Users will eventually investigate simulated files, processes, logs, and network activity and practice incident response. The current offline prototype supports inspecting and deleting simulated files; AI generation and malware behaviors are not yet implemented. Python, PySide6, and Pydantic support the prototype, while a future LLM integration is intended to provide scenario variation and feedback.
+Cyber Sandbox is a proposed AI-assisted cybersecurity training environment using an in-memory simulated desktop, not a virtual machine. The offline prototype supports simulated files, processes, system logs, and network connections, including a one-shot scripted suspicious event. The GUI does not yet implement AI generation or a general malware behavior engine. Python, PySide6, and Pydantic support the prototype, while a future LLM integration is intended to provide scenario variation and feedback.
 
 ## How we work
 

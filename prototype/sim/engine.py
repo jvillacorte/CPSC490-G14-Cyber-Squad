@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
-from scenario.models import Scenario, SimulatedFile
+from scenario.models import Scenario, SimulatedConnection, SimulatedFile, SimulatedProcess
 
 
 @dataclass(frozen=True)
@@ -44,6 +44,20 @@ class Action:
     recorded_at: datetime
 
 
+@dataclass(frozen=True)
+class ProcessState:
+    process: SimulatedProcess
+    status: str
+
+
+@dataclass(frozen=True)
+class SystemEvent:
+    recorded_at: datetime
+    event_type: str
+    description: str
+    suspicious: bool = False
+
+
 class SimulationEngine:
     def __init__(
         self, scenario: Scenario, clock: Callable[[], datetime] = _utc_now
@@ -61,6 +75,13 @@ class SimulationEngine:
                 self._directories.add(str(parent))
                 parent = parent.parent
         self._actions: list[Action] = []
+        self._processes = {
+            process.pid: ProcessState(process, "RUNNING") for process in scenario.processes
+        }
+        self._connections = {connection.id: connection for connection in scenario.connections}
+        self._malware_event = scenario.malware_event
+        self._events = [SystemEvent(loaded_at, "SYSTEM", "Scenario started.")]
+        self._listeners: list[Callable[[], None]] = []
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -69,6 +90,49 @@ class SimulationEngine:
     @property
     def actions(self) -> tuple[Action, ...]:
         return tuple(self._actions)
+
+    @property
+    def processes(self) -> tuple[ProcessState, ...]:
+        return tuple(self._processes.values())
+
+    @property
+    def connections(self) -> tuple[SimulatedConnection, ...]:
+        return tuple(self._connections.values())
+
+    @property
+    def events(self) -> tuple[SystemEvent, ...]:
+        return tuple(sorted(self._events, key=lambda event: event.recorded_at))
+
+    @property
+    def malware_event_available(self) -> bool:
+        return self._malware_event is not None
+
+    def subscribe(self, callback: Callable[[], None]) -> None:
+        self._listeners.append(callback)
+
+    def terminate_process(self, pid: int) -> None:
+        state = self._processes.get(pid)
+        if state is None or state.status != "RUNNING":
+            raise ValueError("The simulated process is not running")
+        self._processes[pid] = ProcessState(state.process, "TERMINATED")
+        self._record("PROCESS_TERMINATE", str(pid))
+
+    def close_connection(self, connection_id: str) -> None:
+        connection = self._connections.get(connection_id)
+        if connection is None or connection.status == "CLOSED":
+            raise ValueError("The simulated connection is not open")
+        self._connections[connection_id] = connection.model_copy(update={"status": "CLOSED"})
+        self._record("CONNECTION_CLOSE", connection_id)
+
+    def run_malware_event(self) -> None:
+        event = self._malware_event
+        if event is None:
+            raise ValueError("No scripted malware event is available")
+        self._processes[event.process.pid] = ProcessState(event.process, "RUNNING")
+        self._connections[event.connection.id] = event.connection
+        self._malware_event = None
+        self._events.append(SystemEvent(self._clock(), "MALWARE", event.description, True))
+        self._notify()
 
     def list_directory(self, path: str) -> tuple[DirectoryEntry, ...]:
         directory = self._normalize_directory(path)
@@ -144,7 +208,14 @@ class SimulationEngine:
             raise ValueError("The simulated file no longer exists") from None
 
     def _record(self, action_type: str, path: str) -> None:
-        self._actions.append(Action(action_type, path, self._clock()))
+        recorded_at = self._clock()
+        self._actions.append(Action(action_type, path, recorded_at))
+        self._events.append(SystemEvent(recorded_at, action_type, f"{action_type}: {path}"))
+        self._notify()
+
+    def _notify(self) -> None:
+        for callback in tuple(self._listeners):
+            callback()
 
     @staticmethod
     def _normalize_directory(path: str) -> str:
