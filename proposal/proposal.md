@@ -10,6 +10,7 @@ Authors:
 - Jake Nellesen — jnellesen@csu.fullerton.edu
 - Vanna Nguyen — nguyenvanna30@gmail.com
 - Joseph Villacorte — josephvillacorte@gmail.com
+
 Repository: https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad
 Date: 2026-10-15
 
