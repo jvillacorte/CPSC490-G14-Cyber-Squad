@@ -4,7 +4,12 @@
 **CPSC 490 Undergraduate Seminar in Computer Science — Proposal for Capstone Project**
 
 **Group 14 — Cyber Squad** · Sponsor: independent
-Authors: Goodson, Alex (alexgoodson-1991), Boynton, Daniel (danjobo), Nellesen, Jake (Jake-P-N), Nguyen, Vanna (NguyenVGH), Villacorte, Joseph (jvillacorte)
+Authors:
+- Alex Goodson — alexgoodson@csu.fullerton.edu
+- Daniel Boynton — danielboyntoncode@gmail.com
+- Jake Nellesen — jnellesen@csu.fullerton.edu
+- Vanna Nguyen — nguyenvanna30@gmail.com
+- Joseph Villacorte — josephvillacorte@gmail.com
 Repository: https://github.com/jvillacorte/CPSC490-G14-Cyber-Squad
 Date: 2026-10-15
 
