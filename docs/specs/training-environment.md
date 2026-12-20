@@ -184,6 +184,182 @@ fixture alone. AC5 depends on the malware behavior engine (#29) sending the
 network event defined in FR-12.6; until that engine exists, the criterion can
 only be checked with a scripted event, which does not count as meeting it.
 
+## Simulated malware behaviors (Objective 1.6, #29)
+
+This section details the two simulated malware behaviors, a Trojan and
+ransomware. It defines what each behavior does to the simulated computer,
+stage by stage; when a behavior activates and how its later stages are
+paced; which log events it produces; what happens when the student contains
+it; and what it must never touch. Neither behavior is real malware. Each is a
+fixed list of changes to the in-memory simulation state, applied by the
+simulation engine, and nothing in it runs on the host computer (NFR-1, NFR-2,
+NFR-3).
+
+### Behaviors, stages and events
+
+**How behaviors are chosen and paced.** A scenario names at most one
+behavior, `trojan` or `ransomware`, and the targets it acts on, such as the
+name of the disguised file or the folder to encrypt. The steps themselves are
+built into the application. A behavior activates the moment its scenario
+starts. Its first stage happens immediately, and each later stage happens at
+a fixed time on a *simulated clock*, which starts at 0 when the scenario
+starts and advances one simulated second for each second of real time while
+the scenario is active. Pacing the stages over time gives the student a
+chance to notice the attack while it is still happening and to stop it
+before it finishes. Tests advance the clock directly instead of waiting.
+
+**The Trojan** pretends to be a harmless download, then quietly sets up
+remote access. Its effects are spread across all three kinds of evidence a
+beginner learns to read: a suspicious file, a suspicious process, and a
+suspicious outbound connection. It changes no existing file, which is one of
+the clues that distinguishes it from ransomware.
+
+| Stage | Simulated time | Effect on the simulated computer | Log event |
+|---|---|---|---|
+| T1 Download | 0 s | Creates the disguised file, by default `/home/student/Downloads/invoice_update.pdf.exe` | "File created: /home/student/Downloads/invoice_update.pdf.exe" |
+| T2 Execution | 30 s | Starts a process with a near-legitimate name, by default `svch0st.exe`, marked suspicious | "Process started: svch0st.exe (PID 4012)" |
+| T3 Command and control | 60 s | Opens an outbound TCP connection, ESTABLISHED, from the computer to the attacker's address, by default `203.0.113.42` port 4444, owned by the Trojan's process | "Outbound connection: 192.0.2.10:52000 → 203.0.113.42:4444 (PID 4012)" |
+| T4 Persistence | 90 s | Creates a startup entry so the Trojan would run again after a reboot, by default `/home/student/.config/autostart/svch0st.desktop` | "File created: /home/student/.config/autostart/svch0st.desktop" |
+
+**The ransomware** locks the student's documents one at a time and then
+demands payment. Its main evidence is in the file system: files that change
+name and become unreadable, and a ransom note. It also starts a process and
+contacts a key server, so it can be traced in the process manager and the
+network viewer as well.
+
+| Stage | Simulated time | Effect on the simulated computer | Log event |
+|---|---|---|---|
+| R1 Execution | 0 s | Starts a process, by default `winupdate-helper.exe`, marked suspicious | "Process started: winupdate-helper.exe (PID 5120)" |
+| R2 Key exchange | 10 s | Opens an outbound TCP connection, ESTABLISHED, to a key server, by default `198.51.100.7` port 443, owned by the ransomware's process | "Outbound connection: 192.0.2.10:52010 → 198.51.100.7:443 (PID 5120)" |
+| R3 Encryption | 20 s, then every 20 s | "Encrypts" the next file in the target folder, by default `/home/student/Documents`: renames it with `.locked` appended and replaces its contents with a marker text | "File modified: /home/student/Documents/budget.txt → budget.txt.locked" |
+| R4 Ransom note | 20 s after the last file | Creates the ransom note `READ_ME_TO_RESTORE.txt` in the target folder | "File created: /home/student/Documents/READ_ME_TO_RESTORE.txt" |
+
+**Which files ransomware affects.** R3 affects every file in the target
+folder and its subfolders, in path order, except files that already end in
+`.locked` and the ransom note. An encrypted file keeps its folder; only its
+name and contents change, so the student can still see what was there. Its
+original contents are kept in memory, hidden from the student, so that
+recovery (#31) can restore them later. If the target folder holds no files,
+R3 is skipped and R4 follows R2.
+
+**Log events.** Every effect adds one entry to the system log, worded as an
+operating system would record it rather than as a confession; the log says
+that a process started, not that malware started. Each entry is also marked
+as malware-related, which the after-action report (#39) uses to compare what
+happened with what the student noticed. The addresses and PIDs above are
+defaults; the computer's own address comes from the scenario, and all
+addresses are taken from the reserved documentation ranges.
+
+**Containment.** Terminating a behavior's process is the containment action
+that stops it. From that moment, no later stage runs. Effects that already
+happened stay, because undoing them is removal and recovery, which belong to
+incident-response controls (#31); a Trojan connection that is already open
+stays open until the student closes it, as the prototype already does for
+every process. Closing a behavior's connection does not stop the behavior
+while its process is still running.
+
+**Relation to the prototype.** The prototype's scripted `malware_event` is a
+hand-written version of Trojan stages T2 and T3: one button press starts a
+suspicious process and opens its outbound connection to `203.0.113.42` port
+4444. When the behaviors are implemented, a scenario's malware field replaces
+the scripted event, and the button is no longer needed, because the behavior
+activates when the scenario starts.
+
+### Detailed requirements
+
+FR-14 to FR-17 state what the malware behaviors must do at the level of the
+whole training environment. The requirements below break each one into
+behaviors that can be implemented and tested separately in CPSC 491. Each is
+written in the form "when <trigger>, the system shall <response>" and traces
+to its parent requirement and to an acceptance criterion of #29.
+
+**Activation and pacing (FR-14).** A behavior is part of its scenario from
+the start, so the student never has to do anything to make it begin. Its
+stages are tied to the simulated clock rather than to real time, so a test
+can run every stage in a fraction of a second, and a restart replays the
+attack exactly as before.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-14.1 | When a scenario that names a malware behavior starts, the system shall activate that behavior and apply its first stage at simulated time 0. | FR-14, AC1 |
+| FR-14.2 | When a scenario names no malware behavior, the system shall run no malware stage. | FR-14 |
+| FR-14.3 | While a scenario is active, the system shall advance the simulated clock by one simulated second for each second of real time and apply each stage when the clock reaches its time. | FR-14, AC1, AC2 |
+| FR-14.4 | When the student restarts or resets the scenario, the system shall discard the behavior's progress, set the simulated clock to 0, and start the behavior again from its first stage. | FR-14, NFR-4 |
+
+**The two behaviors (FR-15 to FR-17).** Each behavior is defined by its stage
+table, and the requirements hold the implementation to it. The two tables
+differ in every kind of evidence, which is what makes the behaviors
+distinguishable: the Trojan adds a file, a process, a connection and a
+startup entry and changes nothing that existed, while the ransomware renames
+and overwrites existing files and leaves a note.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-16.1 | When a Trojan stage is due, the system shall apply exactly the effects listed for that stage in the Trojan stage table, using the targets the scenario names or the defaults. | FR-16, AC2 |
+| FR-16.2 | When the Trojan opens its command-and-control connection, the system shall record the Trojan's process as the connection's owning process. | FR-16, AC2, #28 |
+| FR-16.3 | While the Trojan runs, the system shall not change the name or contents of any file that existed before it activated. | FR-16, FR-15, AC4 |
+| FR-17.1 | When a ransomware stage is due, the system shall apply exactly the effects listed for that stage in the ransomware stage table. | FR-17, AC2 |
+| FR-17.2 | When ransomware encrypts a file, the system shall rename it with `.locked` appended, replace its contents with the marker text, and keep its original contents in memory, hidden from the student. | FR-17, AC2, #31 |
+| FR-17.3 | When ransomware runs stage R3, the system shall affect every file in the target folder and its subfolders in path order, except files ending in `.locked` and the ransom note, one file per stage time. | FR-17, AC2 |
+| FR-17.4 | When ransomware has encrypted the last file, or the target folder holds no files, the system shall create the ransom note in the target folder at the next stage time. | FR-17, AC2 |
+
+**Reflecting effects in the desktop (FR-15).** Malware changes the same state
+the student investigates, through the same simulation engine. A behavior
+never draws anything or edits a view; it only describes its stage, and the
+engine applies it and notifies the views, exactly as it does for the
+student's own actions.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-15.1 | When a stage is due, the system shall apply its effects through the simulation engine, using the same operations that loading and the student's actions use. | FR-15, AC2, AC3 |
+| FR-15.2 | When a stage has been applied, the system shall notify the desktop views, so that the file explorer, process manager, log viewer and network viewer show the change without being reopened. | FR-15, AC3 |
+| FR-15.3 | When a stage applies an effect, the system shall add a system log entry describing it as an operating system would record it, marked as malware-related. | FR-16, FR-17, AC5 |
+
+**Containment (FR-15).** Stopping the attack is the skill the student is
+practicing, so containment has a visible, predictable result: the attack
+stops where it is, and what it already did remains to be dealt with.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-15.4 | When the student terminates a behavior's process, the system shall stop the behavior so that no later stage runs. | FR-15, #31 |
+| FR-15.5 | When a behavior is stopped, the system shall keep every effect already applied, including open connections, until the student removes or recovers it. | FR-15, #31 |
+| FR-15.6 | When the student closes a behavior's connection while its process is running, the system shall close the connection and let the behavior continue. | FR-15, #28, #31 |
+
+**Isolation (FR-14).** A malware simulator is the part of the project where a
+mistake would matter most, so these requirements state exactly what a
+behavior may not do, and the isolation tests for #30 check each behavior
+separately.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-14.5 | A malware behavior shall not call any host operation: it shall not read, create, change or delete host files, start or stop host processes, or open network sockets. | FR-14, NFR-2, NFR-3, AC6 |
+| FR-14.6 | When a malware behavior applies an effect, the effect shall exist only in the in-memory simulation state and shall disappear when the application closes. | FR-14, NFR-1, AC6 |
+| FR-14.7 | The isolation test suite shall include, for each behavior separately, a test that runs every stage and fails if any host file, process or network operation is called. | FR-14, #30, AC6 |
+
+### Acceptance criteria
+
+The malware behaviors are complete when every criterion below is met. Each
+one is copied from story #29 without rewording, followed by a concrete check
+that someone who did not write the requirement can perform, and the
+verification method planned for implementation in CPSC 491. Automated tests
+advance the simulated clock directly and run in CI without a display.
+
+| # | Acceptance criterion (from #29) | How to check it | Planned verification |
+|---|---|---|---|
+| AC1 | When a training scenario containing simulated malware begins, the system shall activate the malware behavior associated with that scenario. | Load a Trojan fixture and confirm the disguised file and its log entry exist at simulated time 0; load a ransomware fixture and confirm its process is running at time 0; load a fixture without malware and confirm nothing malware-related appears (FR-14.1, FR-14.2). | Automated test: `test_ac1_behavior_activates_at_start` |
+| AC2 | When a simulated malware behavior executes, the system shall modify the appropriate simulated files, processes, or network activity. | Advance the clock through every stage of each behavior and compare the files, processes and connections with the stage tables, including the renamed files, marker contents and ransom note (FR-16.1 to FR-17.4). | Automated tests: `test_ac2_trojan_stages`, `test_ac2_ransomware_stages`. Partly covered today by `test_scripted_malware_and_containment_update_state_and_logs` |
+| AC3 | When simulated malware modifies the environment, the system shall reflect those changes in the corresponding desktop components. | With the desktop open offscreen, advance the clock past each stage and confirm the file explorer, process manager and network viewer show the change without being reopened (FR-15.1, FR-15.2). | Automated test: `test_ac3_views_update_on_each_stage`. Partly covered today by `test_managers_show_scripted_activity_and_containment` |
+| AC4 | When different malware scenarios are activated, the system shall support at least two distinct malware behaviors with distinguishable effects. | Run both behaviors to completion and confirm the Trojan renamed and changed no existing file and the ransomware opened no connection on port 4444 and created no startup entry (FR-16.3, stage tables). | Automated test: `test_ac4_behaviors_are_distinguishable` |
+| AC5 | When simulated malware activity occurs, the system shall generate relevant simulated system events for investigation. | For each behavior, confirm every applied effect has exactly one log entry, in order, worded as in the stage table and marked as malware-related (FR-15.3). | Automated test: `test_ac5_every_effect_is_logged`. Partly covered today by `test_scripted_malware_and_containment_update_state_and_logs` |
+| AC6 | When simulated malware behavior executes, the system shall restrict all malware-related changes to the application's internal simulation state. | For each behavior separately, replace the host file, process and network functions with ones that fail the test, run every stage, and confirm none was called and no host file changed (FR-14.5 to FR-14.7). | Automated tests: `test_ac6_trojan_stays_in_simulation`, `test_ac6_ransomware_stays_in_simulation`, part of the #30 isolation suite |
+
+AC1 is not met by the prototype, because its scripted event runs only when a
+button is pressed. AC2, AC3 and AC5 are partly covered for the Trojan's
+process and connection by the scripted event and its tests. The ransomware,
+the simulated clock, and the separate isolation tests for each behavior are
+built in CPSC 491, and containment (FR-15.4 to FR-15.6) is checked together
+with the incident-response controls (#31).
+
 ## Non-functional requirements
 
 | ID | Requirement | Why it matters here |
@@ -248,13 +424,13 @@ only be checked with a scripted event, which does not count as meeting it.
 
 | Question | Owner | Needed by |
 |---|---|---|
-| What specific effects should the simulated Trojan produce? | jvillacorte | Before implementation of #29 |
-| What specific simulated files should ransomware affect? | jvillacorte | Before implementation of #29 |
+| What specific effects should the simulated Trojan produce? **Decided:** a disguised file, a suspicious process, an outbound command-and-control connection and a startup entry, in four timed stages (see "Simulated malware behaviors" above). | jvillacorte | Before implementation of #29 |
+| What specific simulated files should ransomware affect? **Decided:** every file in the scenario's target folder (by default `/home/student/Documents`) and its subfolders, one at a time, followed by a ransom note (see "Simulated malware behaviors" above). | jvillacorte | Before implementation of #29 |
 | Which simulated files should be restorable during ransomware recovery? | jvillacorte | Before implementation of #31 |
 | Which process fields must be displayed beyond name, PID, and status? | jvillacorte | Before implementation of #26 |
 | Which network fields and simulated protocols must be supported? **Decided:** see "Network activity viewer" above — five list columns, four detail fields, TCP/UDP/ICMP, and four states. | jvillacorte | Before implementation of #28 |
 | What exact actions count as identification, containment, removal, and recovery? | jvillacorte | Before implementation of #31 |
 | What makes a scenario complete: all objectives completed, a manual completion action, or both? **Decided:** both — the scenario completes when all objectives are met or the user chooses to finish ([architecture.md §6](../design/architecture.md)). | jvillacorte | Before implementation of #32 |
-| Should the Trojan activate immediately when a scenario starts, or after a simulated user action? | jvillacorte | Before implementation of #29 |
+| Should the Trojan activate immediately when a scenario starts, or after a simulated user action? **Decided:** immediately when the scenario starts, with its later stages paced on a simulated clock (see "Simulated malware behaviors" above). | jvillacorte | Before implementation of #29 |
 | What evidence will be collected to prove that host files, processes, and network configurations were not modified? | jvillacorte | Before implementation of #30 |
 | What response should the application provide if the simulation enters an invalid state? | jvillacorte | Before integration testing |
