@@ -95,6 +95,182 @@ Written in EARS form — "when <trigger>, the system shall <response>".
 | FR-56 | When scenario variability testing is completed, the test results shall document the input parameters, validation results, and observed differences for all six scenarios. | #41 |
 | FR-57 | When a generated scenario fails validation, the test shall record the failure rather than counting the scenario as a successful result. | #41 |
 
+## NRP.ai scenario generation (Objective 2.3, #35)
+
+This section details the requirements for generating a training scenario
+through NRP.ai. It defines what one generation request contains, how the
+application is configured to reach the service, what counts as a usable
+response, how each kind of failure is handled, and how the generated data is
+handed to validation. NRP.ai output is treated as untrusted data from the
+moment it arrives: it is never executed, and it reaches the simulation only
+after the Pydantic validator accepts it (NFR-1, NFR-2).
+
+### Request, configuration and response contract
+
+**The service.** The National Research Platform (NRP) hosts open-weight
+language models behind an API that follows the OpenAI chat-completions
+format, at `https://ellm.nrp-nautilus.io/v1`
+([NRP API access](https://nrp-portal.pages.dev/documentation/userdocs/ai/llm-managed/api-access)).
+Each request is authenticated with a personal token sent as an
+`Authorization: Bearer` header. A token is created at `nrp.ai/llmtoken` by a
+member of an NRP namespace that has LLM access enabled. NRP adds and retires
+models over time, so the model is a configuration value rather than part of
+the code, and the list of models available to a token can be read from the
+service's `/models` endpoint. Scenarios are requested through the
+`/chat/completions` endpoint without streaming, so each request returns one
+complete answer.
+
+**Configuration.** The application reads four values from the `prototype/.env`
+file, which is excluded from version control. Only placeholder values appear
+in `.env.example`, so no token is ever committed (NFR-4).
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `NRP_BASE_URL` | Base address of the OpenAI-compatible API | `https://ellm.nrp-nautilus.io/v1` |
+| `NRP_API_TOKEN` | The developer's personal NRP token | none; generation is unavailable without it |
+| `NRP_MODEL` | Name of the model to use, as listed by the `/models` endpoint | none; chosen by the team once a token exists |
+| `NRP_TIMEOUT_SECONDS` | How long one request may wait for an answer | 90 |
+
+**What a request contains.** Each request is one chat-completions call with
+two messages. The first, the *system message*, holds the generation
+guidelines: they are the same for every request, so every scenario is
+produced under the same rules. The second, the *user message*, holds what
+changes from one request to the next.
+
+| Part | Contents | Why it is there |
+|---|---|---|
+| Generation guidelines (system message) | The scenario must be fictional and suitable for beginners; addresses must come from the reserved documentation ranges; files, processes, connections and the malware event must tell one consistent investigation story; the answer must be a single JSON object and nothing else; no executable code, commands or real malware | Fixes the rules every generated scenario follows (AC2) |
+| Selected parameters (user message) | Malware type, difficulty and attack path chosen on the configuration screen (#33), as named fields | Makes the scenario reflect the student's choices (AC1, AC4) |
+| Scenario schema (user message) | The JSON Schema of the scenario model (#34), produced from the Pydantic model so it always matches what the validator checks | Tells the model exactly which fields and value types to produce (AC3) |
+| Validation errors (user message, regeneration only) | The list of errors the validator reported for the previous attempt | Gives the model the information it needs to correct a rejected scenario (FR-18.2) |
+
+**What a request never contains.** The token travels only in the
+authorization header and never in a message. A request carries no student
+name or account, no file paths, user names, host names or other details of
+the computer running the application, and no action log or earlier scenario.
+Only the three parameters, the guidelines and the schema leave the
+application (NFR-4).
+
+**What counts as a usable response.** A successful answer carries the model's
+reply in the content of its first choice (`choices[0].message.content`).
+Models sometimes wrap JSON in a Markdown code fence, so a surrounding
+` ```json ` fence is removed before the content is read. The content is
+usable when it parses as a single JSON object. An answer with no choices,
+empty content, or content that is not a JSON object is *malformed*; it is
+treated like a scenario the validator rejected, so the application asks
+again within the attempt limit (FR-17.7). A usable response is still only a
+candidate scenario: whether it is accepted is decided by the validator, not by
+this contract.
+
+### Detailed requirements
+
+FR-14 to FR-18 state what NRP.ai generation must do at the level of the whole
+AI pipeline. The requirements below break each one into behaviors that can be
+implemented and tested separately in CPSC 491. Each is written in the form
+"when <trigger>, the system shall <response>" and traces to its parent
+requirement and to an acceptance criterion of #35.
+
+**Sending the configuration (FR-14).** Generation starts when the student
+confirms a valid configuration, and it can take tens of seconds. The request
+therefore runs in the background, so the window keeps responding and the
+student can see that work is in progress. Only one request runs at a time,
+which keeps a double click from sending the same request twice.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-14.1 | When the user confirms a valid scenario configuration, the system shall start one generation request on a background worker and keep the application window responsive. | FR-14, AC1 |
+| FR-14.2 | When a generation request is sent, the system shall include the selected malware type, difficulty and attack path as named fields of the user message. | FR-14, AC1, AC4 |
+| FR-14.3 | While a generation request is in progress, the system shall show that generation is running and shall not start a second request. | FR-14, NFR-5 |
+| FR-14.4 | When a generation request is sent, the system shall send it to the configured base URL and model, authenticated with the configured token. | FR-14, AC1 |
+
+**Following the generation guidelines (FR-15).** The guidelines are what make
+generated scenarios safe and consistent, so they are fixed text, not
+something the model or the student can change. Only the parameters differ
+between requests, which is what makes AC4 testable: two requests with
+different parameters differ only in those values.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-15.1 | When a generation request is built, the system shall include the predefined generation guidelines as the system message. | FR-15, AC2 |
+| FR-15.2 | When a generation request is built, the system shall include the JSON Schema of the scenario model and instruct the model to return only a JSON object matching it. | FR-15, AC2, AC3 |
+| FR-15.3 | When requests are built from different supported parameter values, the system shall produce requests whose parameter fields contain those values and whose guidelines and schema are identical. | FR-15, AC4 |
+| FR-15.4 | When a generation request is built, the system shall not place the token, any student identity, or any information about the host computer in the request content. | FR-15, NFR-4 |
+
+**Receiving structured data (FR-16).** A successful answer is reduced to one
+JSON object before anything else looks at it. That object is passed on as
+data; nothing in it is ever run.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-16.1 | When NRP.ai returns a successful answer, the system shall read the content of its first choice as the candidate scenario. | FR-16, AC3 |
+| FR-16.2 | When the content is wrapped in a Markdown code fence, the system shall remove the fence before parsing it. | FR-16, AC3 |
+| FR-16.3 | When the content parses as a single JSON object, the system shall pass it on as raw scenario data without executing or interpreting any part of it. | FR-16, AC3, NFR-1 |
+
+**Handling failures (FR-17).** Each way a request can fail has its own
+message, so the student knows whether to wait, retry, or tell whoever set up
+the token. Every failure ends the same way: the application keeps running,
+any active scenario stays as it was, the configuration screen keeps the
+student's choices, and the student can retry or play a local scenario
+instead. Service errors are not retried automatically; the student decides,
+which avoids sending repeated requests to a shared service that is already
+struggling.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-17.1 | When no token is configured, the system shall not send a request and shall display "NRP.ai is not configured. Add NRP_API_TOKEN to prototype/.env, or play a local scenario." | FR-17, AC5, NFR-5 |
+| FR-17.2 | When NRP.ai rejects the token (HTTP 401 or 403), the system shall display "NRP.ai rejected the access token. Check NRP_API_TOKEN in prototype/.env." | FR-17, AC5 |
+| FR-17.3 | When no answer arrives within the configured timeout, the system shall stop waiting and display "NRP.ai did not respond in time. Try again." | FR-17, AC5 |
+| FR-17.4 | When NRP.ai cannot be reached or returns a server error (HTTP 500–599), the system shall display "NRP.ai is unavailable right now. Try again later, or play a local scenario." | FR-17, AC5 |
+| FR-17.5 | When NRP.ai reports too many requests (HTTP 429), the system shall display "NRP.ai is busy. Wait a moment and try again." | FR-17, AC5 |
+| FR-17.6 | When NRP.ai reports that the configured model does not exist or the request is invalid (HTTP 400 or 404), the system shall display "The configured NRP.ai model is not available. Check NRP_MODEL in prototype/.env." | FR-17, AC5 |
+| FR-17.7 | When an answer is malformed (no choices, empty content, or content that is not a JSON object), the system shall treat it as a rejected attempt under FR-18.2. | FR-17, AC5 |
+| FR-17.8 | When any failure in FR-17.1 to FR-17.7 ends generation, the system shall not crash, shall leave any active scenario unchanged, shall keep the selected parameters, and shall offer to retry or to play a local scenario. | FR-17, AC5, NFR-5 |
+| FR-17.9 | When an error is displayed or recorded, the system shall not include the token in the message. | FR-17, NFR-4 |
+
+**Handing the data to validation (FR-18).** Validation is the gate between
+untrusted AI output and the simulation. A rejected scenario is regenerated
+automatically, as the architecture decided, but only a limited number of
+times, so a model that cannot produce a valid scenario does not keep the
+student waiting indefinitely.
+
+| ID | Requirement | Traces to |
+|---|---|---|
+| FR-18.1 | When raw scenario data is received, the system shall pass it to the Pydantic validator, and nothing shall be loaded into the simulation before the validator accepts it. | FR-18, AC6, NFR-2 |
+| FR-18.2 | When the validator rejects a scenario, or an answer is malformed, the system shall send a new request that includes the validation errors, up to three attempts in total for one confirmed configuration. | FR-18, NFR-5 |
+| FR-18.3 | When the third attempt is rejected, the system shall stop and display "A valid scenario could not be generated. Try again, or play a local scenario." | FR-18, NFR-5 |
+| FR-18.4 | When the validator accepts a scenario, the system shall pass the validated scenario to the scenario loader (#37). | FR-18, AC6 |
+
+### Acceptance criteria
+
+NRP.ai scenario generation is complete when every criterion below is met.
+Each one is copied from story #35 without rewording, followed by a concrete
+check that someone who did not write the requirement can perform, and the
+verification method planned for implementation in CPSC 491. The automated
+tests replace NRP.ai with a fake service that returns prepared answers and
+errors, so they run in CI with no token and no network access. One manual
+check exercises the live service.
+
+| # | Acceptance criterion (from #35) | How to check it | Planned verification |
+|---|---|---|---|
+| AC1 | When the user submits a valid scenario configuration, the system shall send the selected parameters to the configured LLM service. | Submit a configuration to the fake service and confirm exactly one request arrived at the configured base URL, with the configured model and token, containing the three selected parameters (FR-14.1, FR-14.2, FR-14.4). | Automated test: `test_ac1_sends_selected_parameters` |
+| AC2 | When the LLM receives scenario parameters, the system shall request a scenario following predefined generation guidelines. | Inspect the request the fake service received and confirm its system message is the predefined guidelines text and its user message contains the scenario schema (FR-15.1, FR-15.2). | Automated test: `test_ac2_request_uses_generation_guidelines` |
+| AC3 | When the LLM successfully generates a response, the system shall receive structured scenario data. | Have the fake service return a valid scenario as plain JSON and again inside a code fence, and confirm both produce the same JSON object (FR-16.1 to FR-16.3). | Automated test: `test_ac3_receives_structured_scenario_data` |
+| AC4 | When different supported parameters are submitted, the system shall include the corresponding values in the generation request. | Submit two configurations that differ in malware type, difficulty and attack path, and confirm the two requests differ only in those values (FR-15.3). | Automated test: `test_ac4_parameters_reach_the_request` |
+| AC5 | When the LLM service is unavailable or returns an error, the system shall display an appropriate error message without crashing. | For each failure in FR-17.1 to FR-17.6, make the fake service (or the missing token) produce it, and confirm the matching message is shown, the application is still running, an active scenario is unchanged, and the token appears in no message (FR-17.1 to FR-17.9). | Automated test: `test_ac5_service_errors_show_message_without_crash`, one case per failure; manual check of the message display |
+| AC6 | When the LLM returns a response, the system shall pass the generated data to the scenario validation component before loading it into the simulation. | Have the fake service return an invalid scenario three times and confirm the validator was called each time, nothing was loaded, and the final message appears; then return a valid scenario and confirm the loader receives the validated scenario (FR-18.1 to FR-18.4). | Automated test: `test_ac6_validates_before_loading` |
+
+**Manual check with the live service.** With a real token in `prototype/.env`,
+start the application from a clean clone as the prototype README describes,
+confirm a configuration, and confirm a scenario loads, or a validation message
+appears, without the window freezing. This check is run by hand because the
+tests must not depend on a token or on NRP.ai being available.
+
+AC2 to AC5 can be verified with the fake service alone. AC1 is triggered from
+the configuration screen (#33); until that screen exists, the tests supply the
+parameters directly, which tests the request but not the screen. AC6 relies on
+the Pydantic validator (#36) and the scenario loader (#37), both of which
+already exist for local scenario files.
+
 ## Non-functional requirements
 
 | ID | Requirement | Why it matters here |
@@ -152,7 +328,7 @@ Written in EARS form — "when <trigger>, the system shall <response>".
 |---|---|---|
 | Which malware categories and attack paths does the first configuration interface support? | jvillacorte | Before #33 |
 | What exact fields are required for files, processes, logs, network connections, and objectives? | jvillacorte | Before #34 |
-| Which NRP.ai API format, model, authentication method, and response mode will be used? | jvillacorte | Before #35 |
+| Which NRP.ai API format, model, authentication method, and response mode will be used? **Decided:** the OpenAI-compatible chat-completions API at `https://ellm.nrp-nautilus.io/v1`, a personal Bearer token read from `prototype/.env`, one complete answer per request without streaming, and a model chosen by configuration from the service's model list (see "NRP.ai scenario generation" above). | jvillacorte | Before #35 |
 | Should invalid scenario data be regenerated automatically, or rejected with a retry option? **Decided:** regenerated automatically; if a scenario still cannot be produced, the user sees an error and can retry ([architecture.md §6](../design/architecture.md)). | jvillacorte | Before #36 |
 | Which user actions are included in the action log and after-action report? | jvillacorte | Before #38, #39 |
 | Should hints come from the LLM, predefined guidance, or both? **Decided:** from the LLM, generated live from the current scenario state, only when the user requests one ([architecture.md §6](../design/architecture.md)). | jvillacorte | Before #40 |
