@@ -619,9 +619,13 @@ The timeline rests on these assumptions:
 
 ## 7. AI Usage
 
-The team used Claude and GitHub Copilot interchangeably to draft and revise proposal material, develop and refine diagrams, and assist with code generation, debugging, and tests. The team's approximate estimate is that 75% of the proposal, 75% of the diagrams, and 75% of the code were AI-assisted; these estimates describe assistance, not unreviewed output. Team members reviewed proposal and diagram content for consistency with the project design and checked the code in context, with tests used to verify behavior. The team remains responsible for the submitted prose and all artifacts.
+The team used Claude and GitHub Copilot as supporting tools throughout the project. AI assisted with brainstorming general concepts, suggesting minor fixes during pull request reviews, correcting typos, and improving the clarity of proposal and documentation text. It also provided suggestions for diagrams, code, debugging, and tests.
 
-The team also used Mermaid to create diagrams; Mermaid is a diagramming notation and tool, not itself an AI-writing assistant. The team recalls that a small portion of project artifacts was created entirely by AI, but does not have a reliable exact percentage or a per-tool breakdown. That measure is different from the broader assistance estimates above. The team should verify the tool-by-tool and artifact-by-artifact record before final submission rather than attributing an invented percentage to each tool.
+The team estimates that approximately 20-25% of the overall project work involved AI assistance. This estimate describes work where AI provided support, not the percentage of work generated entirely by AI. Team members reviewed and revised suggestions in the context of the project and remained responsible for design decisions, implementation, testing, and submitted materials.
+
+The team also used Mermaid to create diagrams. Mermaid is a diagramming notation and tool, not an AI assistant.
+
+The team's use of AI during development is separate from the application's planned AI features. The project intends to use AI to generate varied cybersecurity training scenarios and provide optional hints and after-action feedback. Generated scenario data will be validated against predefined requirements before use in the simulation. These features are planned and are not yet implemented.
 
 
 ## 8. References
